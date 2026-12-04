@@ -6,7 +6,7 @@ import json
 import frappe
 from frappe import _
 
-from erpnext.accounts.doctype.account.account import get_account_currency
+from erpnext.accounts.doctype.account.account import get_account_autoname, get_account_currency
 
 
 def make_company_fixtures(doc, method=None):
@@ -136,11 +136,19 @@ def set_expense_claim_type_accounts(doc, method=None):
 
 
 def get_or_create_expense_claim_account(doc) -> str | None:
+	account_name = _("Expense Claims")
 	account = frappe.db.get_value(
-		"Account", {"account_name": _("Expense Claims"), "company": doc.name, "is_group": 0}
+		"Account", {"account_name": account_name, "company": doc.name, "is_group": 0}
 	)
 	if account:
 		return account
+
+	# Account names are unique per company whether group or not. Some translations give a
+	# chart group the same name: in Italian both "Expenses" and "Expense Claims" are
+	# "Note spese", so inserting would fail with DuplicateEntryError and abort the
+	# company creation. Leave the Expense Claim Type accounts unset instead.
+	if frappe.db.exists("Account", get_account_autoname(None, account_name, doc.name)):
+		return None
 
 	parent_account = frappe.db.get_value(
 		"Account", {"account_name": _("Indirect Expenses"), "company": doc.name, "is_group": 1}
@@ -156,7 +164,7 @@ def get_or_create_expense_claim_account(doc) -> str | None:
 		frappe.get_doc(
 			{
 				"doctype": "Account",
-				"account_name": _("Expense Claims"),
+				"account_name": account_name,
 				"company": doc.name,
 				"parent_account": parent_account,
 				"account_type": "Expense Account",

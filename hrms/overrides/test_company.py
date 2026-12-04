@@ -7,6 +7,8 @@ from frappe.utils import random_string
 
 from erpnext.accounts.doctype.account.account import get_account_currency
 
+from hrms.overrides.company import get_or_create_expense_claim_account
+
 
 class TestCompany(IntegrationTestCase):
 	def test_payroll_account_currency_during_company_currency_change(self):
@@ -24,6 +26,33 @@ class TestCompany(IntegrationTestCase):
 		frappe.local.cache.pop("account_currency", None)
 		with self.assertRaisesRegex(frappe.ValidationError, "Default Payroll Payable Account"):
 			frappe.get_doc("Company", company.name).save()
+
+	def test_expense_claim_account_name_taken_by_group(self):
+		# Translations can give a chart group the name of the Expense Claims account
+		# (Italian: "Expenses" and "Expense Claims" are both "Note spese").
+		company = self.make_company()
+		leaf = frappe.db.get_value(
+			"Account", {"account_name": "Expense Claims", "company": company.name, "is_group": 0}
+		)
+		self.assertTrue(leaf)
+		frappe.rename_doc("Account", leaf, f"Claims Paid - {company.abbr}", force=True)
+		frappe.db.set_value("Account", f"Claims Paid - {company.abbr}", "account_name", "Claims Paid")
+
+		parent = frappe.db.get_value(
+			"Account", {"root_type": "Expense", "company": company.name, "is_group": 1}, order_by="lft"
+		)
+		frappe.get_doc(
+			{
+				"doctype": "Account",
+				"account_name": "Expense Claims",
+				"company": company.name,
+				"parent_account": parent,
+				"is_group": 1,
+				"root_type": "Expense",
+			}
+		).insert()
+
+		self.assertIsNone(get_or_create_expense_claim_account(company))
 
 	def make_company(self):
 		company = frappe.get_doc(
